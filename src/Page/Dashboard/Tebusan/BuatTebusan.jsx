@@ -14,6 +14,7 @@ import {
   Typography,
   message,
 } from "antd";
+import { useNavigate } from "react-router-dom";
 import {
   MinusCircleOutlined,
   PlusOutlined,
@@ -112,6 +113,7 @@ const useStyles = createStyles(({ css }) => ({
 const shOptions = [
   { label: "730278", value: 1 },
   { label: "123456", value: 2 },
+  { label: "654321", value: 3 },
 ];
 
 const sistemOptions = [
@@ -134,14 +136,16 @@ function SectionTitle({ icon, children }) {
     </Space>
   );
 }
+const kirimRupiah = (v) => Number(v ?? 0).toFixed(2);
 
-export default function Stok() {
+export default function BuatTebusan() {
   const [perusahaan, setPerusahaan] = useState([]);
   const [itemData, setItemData] = useState([]);
   const [ptOptions, setPtOptions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const token = localStorage.getItem("token");
+  const navigate = useNavigate();
 
   const { styles } = useStyles();
   const screens = useBreakpoint();
@@ -157,7 +161,7 @@ export default function Stok() {
   // id_item yang sudah dipilih di semua baris
   const selectedStokIds = useMemo(
     () => (watchedItems || []).map((i) => i?.id_item).filter(Boolean),
-    [watchedItems]
+    [watchedItems],
   );
 
   // Item hanya yang id_perusahaan = PT terpilih dan id_segment = SH terpilih
@@ -167,7 +171,7 @@ export default function Stok() {
       .filter(
         (item) =>
           String(item.id_perusahaan) === String(namaPt) &&
-          String(item.id_segment) === String(nomorSh)
+          String(item.id_segment) === String(nomorSh),
       )
       .map((item) => ({
         label: item.nama_item,
@@ -189,9 +193,9 @@ export default function Stok() {
     () =>
       (watchedItems || []).reduce(
         (sum, row) => sum + (getSubtotal(row) || 0),
-        0
+        0,
       ),
-    [watchedItems]
+    [watchedItems],
   );
 
   // Reset item saat PT atau SH diganti
@@ -202,47 +206,57 @@ export default function Stok() {
     const selected = itemData.find((i) => i.id === value);
     form.setFieldValue(
       ["items", index, "harga"],
-      selected?.harga_tebus != null ? Number(selected.harga_tebus) : undefined
+      selected?.harga_tebus != null ? Number(selected.harga_tebus) : undefined,
     );
   };
 
   const onFinish = async (values) => {
     // nama_pt & nomor_sh dikirim sebagai teks (label), bukan id
     const namaPtLabel = ptOptions.find((o) => o.value === values.namaPt)?.label;
-    const nomorShLabel = shOptions.find((o) => o.value === values.nomorSh)?.label;
+    const nomorShLabel = shOptions.find(
+      (o) => o.value === values.nomorSh,
+    )?.label;
 
     const payload = {
-      nama_pt: namaPtLabel,
-      nomor_sh: nomorShLabel,
+      nama_pt: values.namaPt,
+      nomor_sh: values.nomorSh,
       metode_tebusan: values.sistemTebusan,
       tanggal_tebus: values.tanggalTebusan.format("YYYY-MM-DD"),
-      items: values.items.map((item) => {
-        const selected = itemData.find((i) => i.id === item.id_item);
-        return {
-          id_item: item.id_item,
-          jumlah: item.jumlah,
-          harga: Number(selected?.harga_tebus ?? 0), // harga satuan
-        };
-      }),
+      status: "draft",
+      items: values.items.map((item) => ({
+        id_item: item.id_item,
+        jumlah: item.jumlah,
+      })),
     };
 
     console.log("Payload:", payload);
 
     try {
       setSubmitting(true);
-      await axios.post(
-        `${import.meta.env.VITE_API_URL}/add-tebusan`, // ganti sesuai endpoint kamu
+      const res = await axios.post(
+        `${import.meta.env.VITE_API_URL}/add-tebusan`,
         payload,
         {
           headers: {
             Authorization: `Bearer ${token}`,
             Accept: "application/json",
-            "Content-Type": "application/json",
           },
-        }
+        },
       );
+
+      // sesuaikan dengan bentuk response backend kamu
+      const newId = res.data?.data_tebusan?.id;
+
       message.success("Tebusan berhasil disimpan");
       form.resetFields();
+
+      if (newId) {
+        navigate(`/tebusan/preview-tebusan/${newId}`);
+      } else {
+        message.warning(
+          "Tersimpan, tapi id tebusan tidak ditemukan di response",
+        );
+      }
     } catch (e) {
       console.error("Gagal menyimpan tebusan: ", e);
       message.error(e.response?.data?.message || "Gagal menyimpan tebusan");
@@ -260,7 +274,7 @@ export default function Stok() {
             Authorization: `Bearer ${token}`,
             Accept: "application/json",
           },
-        }
+        },
       );
 
       const data = response.data.data;
@@ -269,7 +283,7 @@ export default function Stok() {
         data.map((item) => ({
           label: item.nama,
           value: item.id,
-        }))
+        })),
       );
     } catch (e) {
       console.error("Gagal mengambil data: ", e);
@@ -287,7 +301,7 @@ export default function Stok() {
             Authorization: `Bearer ${token}`,
             Accept: "application/json",
           },
-        }
+        },
       );
       setItemData(response.data.data);
     } catch (e) {
@@ -402,9 +416,16 @@ export default function Stok() {
                         {/* Item */}
                         <Form.Item
                           name={[field.name, "id_item"]}
-                          style={{ flex: "1 1 220px", minWidth: 0, marginBottom: 0 }}
+                          style={{
+                            flex: "1 1 220px",
+                            minWidth: 0,
+                            marginBottom: 0,
+                          }}
                           rules={[
-                            { required: true, message: `Pilih Item ${index + 1}` },
+                            {
+                              required: true,
+                              message: `Pilih Item ${index + 1}`,
+                            },
                           ]}
                         >
                           <Select
@@ -421,7 +442,7 @@ export default function Stok() {
                             options={filteredItemOptions.filter(
                               (opt) =>
                                 opt.value === watchedItems?.[index]?.id_item ||
-                                !selectedStokIds.includes(opt.value)
+                                !selectedStokIds.includes(opt.value),
                             )}
                           />
                         </Form.Item>
