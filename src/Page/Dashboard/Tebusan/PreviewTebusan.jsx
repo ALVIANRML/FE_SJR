@@ -91,8 +91,8 @@ export default function PreviewTebusan() {
   // Upload PDF ke backend
   const uploadPdf = async () => {
     const blob = await generatePdfBlob();
-    const formData = new FormData();
-    formData.append("file", blob, fileName); // sesuaikan nama field dengan backend
+    const   formData = new FormData();
+    formData.append("file_pdf", blob, fileName); // sesuaikan nama field dengan backend
     await axios.post(
       `${import.meta.env.VITE_API_URL}/tebusan/upload-form-tebusan/${id}`,
       formData,
