@@ -9,9 +9,16 @@ import {
   Grid,
   Typography,
   Tag,
+  Space,
+  Tooltip,
   message,
 } from "antd";
-import { PlusOutlined, SearchOutlined, EyeOutlined } from "@ant-design/icons";
+import {
+  PlusOutlined,
+  SearchOutlined,
+  EyeOutlined,
+  EditOutlined,
+} from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
@@ -35,6 +42,9 @@ const statusColor = {
   approved: "green",
   rejected: "red",
 };
+
+// status yang boleh direvisi (sesuaikan dengan aturan bisnis)
+const STATUS_BISA_REVISI = ["draft", "menunggu_so", "menunggu_qt"];
 
 const labelSh = (v) =>
   shOptions.find((o) => String(o.value) === String(v))?.label ?? v ?? "-";
@@ -123,6 +133,12 @@ export default function Tebusan() {
     }
   };
 
+  const bisaRevisi = (r) => STATUS_BISA_REVISI.includes(r.status);
+
+  // revisi -> form BuatTebusan dalam mode edit
+  const revisiTebusan = (r) =>
+    navigate(`/tebusan/revisi-tebusan/${r.id_tebusan}`);
+
   const columns = [
     {
       title: "NO",
@@ -176,6 +192,7 @@ export default function Tebusan() {
       filters: [
         { text: "Draft", value: "draft" },
         { text: "Menunggu SO", value: "menunggu_so" },
+        { text: "Menunggu QT", value: "menunggu_qt" },
         { text: "Rejected", value: "rejected" },
       ],
       onFilter: (value, record) => record.status === value,
@@ -187,17 +204,29 @@ export default function Tebusan() {
     },
     {
       title: "Aksi",
-      width: 110,
+      width: 100,
       align: "center",
       fixed: isMobile ? undefined : "right",
       render: (_, r) => (
-        <Button
-          size="small"
-          icon={<EyeOutlined />}
-          onClick={() => bukaTebusan(r)}
-        >
-          Lihat
-        </Button>
+        <Space size={4}>
+          <Tooltip title="Lihat">
+            <Button
+              size="small"
+              type="text"
+              icon={<EyeOutlined />}
+              onClick={() => bukaTebusan(r)}
+            />
+          </Tooltip>
+          <Tooltip title={bisaRevisi(r) ? "Revisi" : "Tidak bisa direvisi"}>
+            <Button
+              size="small"
+              type="text"
+              icon={<EditOutlined />}
+              disabled={!bisaRevisi(r)}
+              onClick={() => revisiTebusan(r)}
+            />
+          </Tooltip>
+        </Space>
       ),
     },
   ];

@@ -14,7 +14,7 @@ import {
   Typography,
   message,
 } from "antd";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import {
   MinusCircleOutlined,
   PlusOutlined,
@@ -24,6 +24,7 @@ import {
 } from "@ant-design/icons";
 import { createStyles } from "antd-style";
 import axios from "axios";
+import dayjs from "dayjs";
 
 const { TextArea } = Input;
 const { Title, Text } = Typography;
@@ -121,6 +122,16 @@ const sistemOptions = [
   { label: "Tebusan Secara QT", value: "QT" },
 ];
 
+// cocokkan nilai dari backend ke value opsi ("SO" / "QT"),
+// toleran terhadap huruf besar/kecil, spasi, atau teks lengkap
+// seperti "Tebusan Secara SO"
+const normalisasiMetode = (v) => {
+  const s = String(v ?? "").toUpperCase();
+  if (/\bQT\b/.test(s)) return "QT";
+  if (/\bSO\b/.test(s)) return "SO";
+  return undefined;
+};
+
 const formatRupiah = (v) =>
   v === undefined || v === null || v === ""
     ? ""
@@ -136,7 +147,6 @@ function SectionTitle({ icon, children }) {
     </Space>
   );
 }
-const kirimRupiah = (v) => Number(v ?? 0).toFixed(2);
 
 export default function BuatTebusan() {
   const [perusahaan, setPerusahaan] = useState([]);
@@ -144,8 +154,13 @@ export default function BuatTebusan() {
   const [ptOptions, setPtOptions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [loadingDetail, setLoadingDetail] = useState(false);
   const token = localStorage.getItem("token");
   const navigate = useNavigate();
+
+  // mode revisi: route /tebusan/revisi-tebusan/:id
+  const { id } = useParams();
+  const isEdit = Boolean(id);
 
   const { styles } = useStyles();
   const screens = useBreakpoint();
@@ -211,17 +226,12 @@ export default function BuatTebusan() {
   };
 
   const onFinish = async (values) => {
-    // nama_pt & nomor_sh dikirim sebagai teks (label), bukan id
-    const namaPtLabel = ptOptions.find((o) => o.value === values.namaPt)?.label;
-    const nomorShLabel = shOptions.find(
-      (o) => o.value === values.nomorSh,
-    )?.label;
-
     const payload = {
       nama_pt: values.namaPt,
       nomor_sh: values.nomorSh,
       metode_tebusan: values.sistemTebusan,
       tanggal_tebus: values.tanggalTebusan.format("YYYY-MM-DD"),
+      catatan: values.catatan,
       status: "draft",
       items: values.items.map((item) => ({
         id_item: item.id_item,
@@ -233,22 +243,29 @@ export default function BuatTebusan() {
 
     try {
       setSubmitting(true);
-      const res = await axios.post(
-        `${import.meta.env.VITE_API_URL}/add-tebusan`,
-        payload,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: "application/json",
-          },
+
+      const url = isEdit
+        ? `${import.meta.env.VITE_API_URL}/update-tebusan/${id}`
+        : `${import.meta.env.VITE_API_URL}/add-tebusan`;
+
+      const res = await axios({
+        method: "post",
+        url,
+        data: payload,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
         },
+      });
+
+      message.success(
+        isEdit ? "Tebusan berhasil direvisi" : "Tebusan berhasil disimpan",
       );
 
       // sesuaikan dengan bentuk response backend kamu
-      const newId = res.data?.data_tebusan?.id;
+      const newId = isEdit ? id : res.data?.data_tebusan?.id;
 
-      message.success("Tebusan berhasil disimpan");
-      form.resetFields();
+      if (!isEdit) form.resetFields();
 
       if (newId) {
         navigate(`/tebusan/preview-tebusan/${newId}`);
@@ -314,14 +331,76 @@ export default function BuatTebusan() {
     getItem();
   }, []);
 
+  // Mode revisi: ambil data tebusan lama lalu isi form
+  // (menunggu daftar PT & item selesai dimuat)
+  useEffect(() => {
+    if (!isEdit || !itemData.length || !ptOptions.length) return;
+
+    const loadDetail = async () => {
+      try {
+        setLoadingDetail(true);
+        const res = await axios.get(
+          `${import.meta.env.VITE_API_URL}/get-tebusan/${id}`, // sesuaikan dengan endpoint detail / preview
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: "application/json",
+            },
+          },
+        );
+        const d = res.data?.data;
+        console.log("detail tebusan:", d);
+
+        // cocokkan PT: bisa berupa id atau nama
+        const pt =
+          ptOptions.find(
+            (o) => String(o.value) === String(d.id_perusahaan ?? d.nama_pt),
+          ) ?? ptOptions.find((o) => o.label === d.nama_perusahaan);
+
+        form.setFieldsValue({
+          namaPt: pt?.value,
+          nomorSh: Number(d.nomor_sh),
+          // endpoint detail belum mengirim metode_tebusan, jadi diambil
+          // dari nomor_tebusan (contoh: 005/RET/SO-SJR/XII/2026 -> SO)
+          sistemTebusan: d.metode_tebusan,
+          tanggalTebusan: dayjs(String(d.tanggal_tebus).slice(0, 10)),
+          catatan: d.catatan,
+          items: (d.items ?? d.detail ?? []).map((it) => {
+            const master = itemData.find((i) => i.id === it.id_item);
+            return {
+              id_item: it.id_item,
+              jumlah: Number(it.jumlah),
+              harga:
+                master?.harga_tebus != null
+                  ? Number(master.harga_tebus)
+                  : undefined,
+            };
+          }),
+        });
+      } catch (e) {
+        console.error("Gagal mengambil detail tebusan: ", e);
+        message.error(
+          e.response?.data?.message || "Gagal mengambil data tebusan",
+        );
+      } finally {
+        setLoadingDetail(false);
+      }
+    };
+
+    loadDetail();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEdit, id, itemData, ptOptions]);
+
   return (
     <div style={{ maxWidth: 1200, margin: "0 auto" }}>
       <div style={{ marginBottom: 14 }}>
         <Title level={4} style={{ margin: 0, color: NAVY }}>
-          Tebusan
+          {isEdit ? "Revisi Tebusan" : "Tebusan"}
         </Title>
         <Text type="secondary">
-          Isi data tebusan, lalu pilih item yang akan ditebus.
+          {isEdit
+            ? "Ubah data tebusan, lalu simpan untuk kembali ke halaman preview."
+            : "Isi data tebusan, lalu pilih item yang akan ditebus."}
         </Text>
       </div>
 
@@ -332,6 +411,7 @@ export default function BuatTebusan() {
         onFinish={onFinish}
         requiredMark="optional"
         className={styles.form}
+        disabled={loadingDetail}
       >
         {/* ===== Informasi Tebusan ===== */}
         <Card
@@ -550,10 +630,10 @@ export default function BuatTebusan() {
         >
           <Button
             size="large"
-            onClick={() => form.resetFields()}
+            onClick={() => (isEdit ? navigate(-1) : form.resetFields())}
             style={isMobile ? { flex: 1 } : undefined}
           >
-            Reset
+            {isEdit ? "Batal" : "Reset"}
           </Button>
           <Button
             type="primary"
@@ -566,7 +646,7 @@ export default function BuatTebusan() {
               flex: isMobile ? 2 : undefined,
             }}
           >
-            Submit
+            {isEdit ? "Simpan Revisi" : "Submit"}
           </Button>
         </div>
       </Form>

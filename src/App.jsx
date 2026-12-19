@@ -20,6 +20,7 @@ function App() {
           <Route path="/stok" element={<Stok />} />
           <Route path="/tebusan" element={<Tebusan />} />
           <Route path="/tebusan/buat-tebusan" element={<BuatTebusan />} />
+          <Route path="/tebusan/revisi-tebusan/:id" element={<BuatTebusan />} />
           <Route path="/tebusan/preview-tebusan/:id" element={<PreviewTebusan />} />
           <Route path="/tebusan/tampilan-tebusan/:id" element={<TampilanTebusan />} />
         </Route>
